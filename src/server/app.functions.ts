@@ -1,8 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createServerFn } from "@tanstack/react-start";
-import { getUser } from "@netlify/identity";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
+import { getAppUser } from "@/server/auth.server";
 import { db } from "../../db";
 import {
   analyticsEvents,
@@ -93,112 +93,50 @@ const planCatalog = [
 ];
 
 async function requireWorkspace() {
-  const identity = await getUser();
-  if (!identity?.id || !identity.email)
-    throw new Error("Authentication required");
+  const identity = await getAppUser();
+  if (!identity) throw new Error("Authentication required");
 
-  let [profile] = await db
-    .select()
-    .from(users)
-    .where(eq(users.identityId, identity.id))
-    .limit(1);
-  if (!profile) {
-    const [emailProfile] = await db
-      .select()
-      .from(users)
-      .where(eq(users.email, identity.email))
-      .limit(1);
-    if (emailProfile) {
-      const [linked] = await db
-        .update(users)
-        .set({
-          identityId: identity.id,
-          fullName: identity.name ?? emailProfile.fullName,
-          avatarUrl: identity.pictureUrl ?? emailProfile.avatarUrl,
-          updatedAt: new Date(),
-        })
-        .where(eq(users.id, emailProfile.id))
-        .returning();
-      profile = linked;
+  return db.transaction(async (tx) => {
+    let [profile] = await tx.select().from(users).where(eq(users.identityId, identity.id)).for("update");
+    if (!profile) {
+      const [emailProfile] = await tx.select({ identityId: users.identityId }).from(users)
+        .where(sql`lower(${users.email}) = lower(${identity.email})`).limit(1);
+      if (emailProfile && emailProfile.identityId !== identity.id)
+        throw new Error("This email already has a workspace. Contact HandoffOS support to restore access.");
+
+      await tx.insert(users).values({
+        identityId: identity.id,
+        email: identity.email,
+        fullName: identity.name ?? identity.email.split("@")[0],
+        avatarUrl: identity.pictureUrl,
+      }).onConflictDoNothing();
+      [profile] = await tx.select().from(users).where(eq(users.identityId, identity.id)).for("update");
+      if (!profile) throw new Error("This email already has a workspace. Contact HandoffOS support to restore access.");
     } else {
-      const [created] = await db
-        .insert(users)
-        .values({
-          identityId: identity.id,
-          email: identity.email,
-          fullName: identity.name ?? identity.email.split("@")[0],
-          avatarUrl: identity.pictureUrl,
-        })
-        .returning();
-      profile = created;
-    }
-  } else {
-    const [updated] = await db
-      .update(users)
-      .set({
+      [profile] = await tx.update(users).set({
         email: identity.email,
         fullName: identity.name ?? profile.fullName,
         avatarUrl: identity.pictureUrl ?? profile.avatarUrl,
         lastSeenAt: new Date(),
         updatedAt: new Date(),
-      })
-      .where(eq(users.id, profile.id))
-      .returning();
-    profile = updated;
-  }
+      }).where(eq(users.id, profile.id)).returning();
+    }
 
-  let [membership] = await db
-    .select()
-    .from(organizationMembers)
-    .where(eq(organizationMembers.userId, profile.id))
-    .limit(1);
-  if (!membership) {
-    const baseName = identity.name
-      ? `${identity.name}'s Workspace`
-      : "My Workspace";
-    const slug = `${baseName
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/(^-|-$)/g, "")}-${randomBytes(3).toString("hex")}`;
-    const [organization] = await db
-      .insert(organizations)
-      .values({ name: baseName, slug })
-      .returning();
-    const [createdMembership] = await db
-      .insert(organizationMembers)
-      .values({
-        organizationId: organization.id,
-        userId: profile.id,
-        role: "owner",
-      })
-      .returning();
-    membership = createdMembership;
-    for (const plan of planCatalog)
-      await db.insert(plans).values(plan).onConflictDoNothing();
-    await db
-      .insert(subscriptions)
-      .values({
-        organizationId: organization.id,
-        planId: "free-trial",
-        status: "trialing",
-      });
-    await db
-      .insert(auditLogs)
-      .values({
-        organizationId: organization.id,
-        actorId: profile.id,
-        action: "organization.created",
-        targetType: "organization",
-        targetId: organization.id,
-      });
-  }
+    let [membership] = await tx.select().from(organizationMembers).where(eq(organizationMembers.userId, profile.id)).limit(1);
+    if (!membership) {
+      const name = identity.name ? `${identity.name}'s Workspace` : "My Workspace";
+      const slug = `${name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "")}-${randomBytes(8).toString("hex")}`;
+      const [organization] = await tx.insert(organizations).values({ name, slug }).returning();
+      [membership] = await tx.insert(organizationMembers).values({ organizationId: organization.id, userId: profile.id, role: "owner" }).returning();
+      await tx.insert(plans).values(planCatalog).onConflictDoNothing();
+      await tx.insert(subscriptions).values({ organizationId: organization.id, planId: "free-trial", status: "trialing" });
+      await tx.insert(auditLogs).values({ organizationId: organization.id, actorId: profile.id, action: "organization.created", targetType: "organization", targetId: organization.id });
+      return { profile, membership, organization };
+    }
 
-  const [organization] = await db
-    .select()
-    .from(organizations)
-    .where(eq(organizations.id, membership.organizationId))
-    .limit(1);
-  return { identity, profile, membership, organization };
+    const [organization] = await tx.select().from(organizations).where(eq(organizations.id, membership.organizationId)).limit(1);
+    return { profile, membership, organization };
+  });
 }
 
 export const getWorkspaceData = createServerFn({ method: "GET" }).handler(

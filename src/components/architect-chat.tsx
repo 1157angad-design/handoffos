@@ -42,7 +42,7 @@ export function ArchitectChat() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           page: window.location.pathname,
-          messages: next.slice(1),
+          messages: next.slice(Math.max(1, next.length - 16)).map((message) => ({ ...message, content: message.content.slice(0, 3000) })),
         }),
       });
       const result = (await response.json()) as {
@@ -112,6 +112,7 @@ export function ArchitectChat() {
             <MessageSquareText />
             <input
               name="question"
+              maxLength={3000}
               aria-label="Ask the Architect"
               placeholder="How does an AI → human handoff work?"
               autoComplete="off"

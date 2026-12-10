@@ -1,5 +1,4 @@
 import { HeadContent, Scripts, createRootRoute } from '@tanstack/react-router'
-import { AuthProvider } from '@/lib/auth'
 import { ArchitectChat } from '@/components/architect-chat'
 import { DashboardSearch } from '@/components/dashboard-search'
 import '../styles.css'
@@ -34,7 +33,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <HeadContent />
       </head>
       <body>
-        <AuthProvider>{children}<ArchitectChat /><DashboardSearch /></AuthProvider>
+        {children}<ArchitectChat /><DashboardSearch />
         <Scripts />
       </body>
     </html>
