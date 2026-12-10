@@ -8,7 +8,7 @@ The project includes a complete public website, live interactive handoff demo, d
 
 - TanStack Start and React 19
 - TypeScript and Tailwind CSS 4
-- Netlify Identity via `@netlify/identity`
+- Supabase Auth for email/password and Google sign-in
 - Netlify Database (managed PostgreSQL) with Drizzle ORM
 - Stripe Checkout and signed webhooks
 - Recharts and Framer Motion
@@ -28,13 +28,35 @@ Start the local application shell:
 pnpm dev
 ```
 
-Netlify Identity authentication requires a deployed Netlify environment because the Identity backend and `nf_jwt` cookie are not provided by a plain local Vite server. Use a deploy preview to validate email verification, password recovery, Google OAuth, GitHub OAuth, protected SSR routes, and logout end to end.
+To exercise the full stack locally, use `netlify dev --port 8889` with the `dev` variables and allowlisted callback URL below. Use a Deploy Preview to verify the production-style HTTPS cookies and Google redirect.
 
 ## Netlify Configuration
 
-Netlify Database provisions automatically and applies the migration in `netlify/database/migrations/` during deployment. Netlify Identity and Netlify Forms are enabled for the project.
+Netlify Database provisions automatically and applies the migrations in `netlify/database/migrations/` during deployment. Workspace data remains in Netlify Database. Netlify Forms is unchanged.
 
-Configure Google and GitHub providers under the site's Identity provider settings. Email/password registration is enabled through the same Identity service. Configure allowed callback URLs for the production domain and deploy previews.
+Set these environment variables for Netlify Functions in `production` and `deploy-preview`, and in `dev` if testing locally:
+
+| Variable | Value |
+| --- | --- |
+| `SUPABASE_URL` | Supabase Project URL |
+| `SUPABASE_PUBLISHABLE_KEY` | Supabase publishable key, not a secret or service-role key |
+| `GROQ_API_KEY_ARCHITECT` | Groq API key for Architect; mark as secret |
+| `GROQ_MODEL` | Optional Groq chat model override; defaults to `llama-3.3-70b-versatile` |
+
+### Supabase and Google setup
+
+1. In Supabase Authentication, enable Email and keep **Confirm email** enabled. Configure custom SMTP for public signup and recovery; the default mail service is restricted.
+2. In Supabase Authentication → URL Configuration, set **Site URL** to `https://handoffos.netlify.app`. Add these **Redirect URLs**:
+   - `https://handoffos.netlify.app/auth/callback`
+   - `https://deploy-preview-*--handoffos.netlify.app/auth/callback` (or list each trusted Deploy Preview callback explicitly)
+   - `https://agent-*--handoffos.netlify.app/auth/callback` for Agent Runner previews (or allowlist the specific run URL). Test sign-in by opening the preview in its own tab.
+   - `http://localhost:8889/auth/callback` for local Netlify Dev, or `http://localhost:3000/auth/callback` for standalone Vite. Add `127.0.0.1` equivalents only if using them.
+3. In Google Cloud, create a **Web application** OAuth client. Set its authorized redirect URI to `https://<project-ref>.supabase.co/auth/v1/callback` (copy the callback URL shown by Supabase). Configure the consent screen and add test users if the Google app is in testing. In Supabase Authentication → Sign In / Providers → Google, enable Google and enter the Google client ID and secret there. Do not put the Google client secret in Netlify or frontend code.
+4. To allow confirmation and recovery links to open in a different browser, set the link in the Supabase **Confirm signup** email template to `{{ .RedirectTo }}?token_hash={{ .TokenHash }}&type=email` and in **Reset password** to `{{ .RedirectTo }}?token_hash={{ .TokenHash }}&type=recovery`. If using the default PKCE email links, open them in the same browser where the request began.
+
+### Existing accounts
+
+Old sessions and login credentials do not carry over. Before switching production, associate each returning user's verified Supabase account with their existing Netlify Database profile. After independently verifying the account mapping, have a database administrator set that row’s `users.identity_id` to `supabase:<Supabase Auth user UUID>` without changing its `users.id`. This preserves workspace memberships and related data. The app refuses to link accounts by matching email alone. Existing email/password users can set a new password through Supabase recovery once their Supabase user is available. Do not retire the previous provider's administrative access until the account mapping is complete.
 
 Optional Stripe billing requires these server-scoped environment variables:
 

@@ -1,5 +1,4 @@
-import { useNavigate } from "@tanstack/react-router";
-import { logout, updateUser } from "@netlify/identity";
+import { useRouteContext } from "@tanstack/react-router";
 import {
   Area,
   AreaChart,
@@ -56,7 +55,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { Logo } from "./logo";
-import { useAuth } from "@/lib/auth";
+import { signOut, updateProfile } from "@/lib/auth";
 import {
   createProject,
   createSupportTicket,
@@ -83,11 +82,12 @@ const nav = [
 ] as const;
 
 export function DashboardApp({ section = "dashboard" }: { section?: string }) {
-  const navigate = useNavigate();
-  const { user, loading: authLoading } = useAuth();
+  const { user } = useRouteContext({ from: "/dashboard" });
   const [data, setData] = useState<WorkspaceData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState("");
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
 
@@ -108,9 +108,8 @@ export function DashboardApp({ section = "dashboard" }: { section?: string }) {
   }
 
   useEffect(() => {
-    if (!authLoading && !user) void navigate({ to: "/login" });
-    if (user) void refresh();
-  }, [authLoading, user, navigate]);
+    void refresh();
+  }, [user.id]);
   useEffect(() => {
     if (!data || typeof window === "undefined") return;
     (
@@ -144,13 +143,21 @@ export function DashboardApp({ section = "dashboard" }: { section?: string }) {
       })),
     ];
   }, [data]);
-  async function signOut() {
-    await logout();
-    await navigate({ to: "/" });
+  async function endSession() {
+    setSigningOut(true);
+    setSignOutError("");
+    try {
+      const result = await signOut();
+      if (result.error) setSignOutError(result.error);
+      else window.location.replace("/");
+    } catch {
+      setSignOutError("Unable to sign out. Please try again.");
+    } finally {
+      setSigningOut(false);
+    }
   }
 
-  if (authLoading || (loading && !data)) return <DashboardLoading />;
-  if (!user) return null;
+  if (loading && !data) return <DashboardLoading />;
   return (
     <div className="app-shell">
       <aside className={mobileOpen ? "sidebar open" : "sidebar"}>
@@ -198,7 +205,7 @@ export function DashboardApp({ section = "dashboard" }: { section?: string }) {
             Upgrade plan <ArrowRight />
           </a>
         </div>
-        <button className="sidebar-user" onClick={signOut}>
+        <button className="sidebar-user" onClick={endSession} disabled={signingOut} aria-label="Sign out">
           <span>
             {(data?.profile.fullName ?? user.email ?? "U")
               .slice(0, 1)
@@ -261,6 +268,7 @@ export function DashboardApp({ section = "dashboard" }: { section?: string }) {
           </div>
         </header>
         <main className="dashboard-content">
+          {signOutError && <div className="page-error" role="alert"><AlertTriangle />{signOutError}</div>}
           {error && (
             <div className="page-error">
               <AlertTriangle />
@@ -1566,7 +1574,11 @@ function SettingsPage({
     setBusy(true);
     const form = new FormData(event.currentTarget);
     try {
-      await updateUser({ data: { full_name: String(form.get("name")) } });
+      const result = await updateProfile({ data: { name: String(form.get("name")) } });
+      if (result.error) {
+        setMessage(result.error);
+        return;
+      }
       setMessage("Profile updated successfully.");
       await refresh();
     } catch {

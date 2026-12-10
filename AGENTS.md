@@ -1,13 +1,13 @@
 # HandoffOS Architecture Guide
 
-HandoffOS is an enterprise conversation-continuity platform built with TanStack Start, React 19, TypeScript, Netlify Identity, Netlify Database, Drizzle ORM, Stripe, Recharts, Framer Motion, and Tailwind CSS 4.
+HandoffOS is an enterprise conversation-continuity platform built with TanStack Start, React 19, TypeScript, Supabase Auth, Netlify Database, Drizzle ORM, Stripe, Recharts, Framer Motion, and Tailwind CSS 4.
 
 ## Key Directories
 
 - `src/routes/` contains public pages, authentication pages, protected dashboard routes, and server API routes.
 - `src/components/` contains the marketing shell, authentication UI, dashboard application, and logo wrapper.
 - `src/server/` contains authenticated server functions used by the dashboard.
-- `src/lib/auth.tsx` owns browser session hydration, callback handling, and the server user lookup.
+- `src/lib/auth.ts` provides authentication server functions; `src/server/auth.server.ts` owns Supabase session cookies and user verification.
 - `db/schema.ts` is the authoritative relational schema.
 - `db/index.ts` initializes the Netlify Database Drizzle adapter.
 - `netlify/database/migrations/` contains generated database migrations applied by Netlify.
@@ -15,8 +15,8 @@ HandoffOS is an enterprise conversation-continuity platform built with TanStack 
 
 ## Security Model
 
-- Netlify Identity provides email/password, Google, and GitHub authentication through `@netlify/identity`.
-- The `nf_jwt` session cookie is validated by protected route guards and every server operation.
+- Supabase Auth provides email/password and Google authentication. The application does not expose provider credentials or session tokens to browser JavaScript.
+- Protected route guards and server operations verify the Supabase session through `auth.getUser()`.
 - Workspace access is checked through `organization_members` before project, credential, integration, usage, or support data is returned or changed.
 - API keys are generated server-side, displayed once, and stored only as SHA-256 hashes with a non-secret prefix.
 - Stripe and webhook secrets are read only from server environment variables.
@@ -30,7 +30,8 @@ The schema includes organizations, users, memberships, projects, API keys, conve
 
 - `/` and `/$page` serve the public marketing and developer experience.
 - `/login`, `/signup`, `/forgot-password`, and `/reset-password` implement authentication flows.
-- `/dashboard` and `/dashboard/$section` are protected by a server-side Identity check.
+- `/auth/callback` exchanges Supabase OAuth and email confirmation codes or verifies email token hashes.
+- `/dashboard` and `/dashboard/$section` are protected by a server-side Supabase Auth check.
 - `/api/v1/handoffs` accepts hashed bearer credentials and persists real handoff events.
 - `/api/billing` creates Stripe Checkout sessions when price IDs are configured.
 - `/api/webhooks/stripe` verifies Stripe signatures before accepting events.
@@ -47,6 +48,6 @@ The schema includes organizations, users, memberships, projects, API keys, conve
 
 ## Non-Obvious Decisions
 
-- Netlify platform primitives are used for persistence and identity so database branching, migrations, sessions, and deployment remain native to the hosting platform.
+- Netlify Database keeps workspace persistence, database branching, and migrations native to Netlify. Supabase is used only for authentication.
 - Default billing plans are inserted into the database when the first workspace is created. They are defaults, not UI-only constants, and can be changed in the database.
-- Authentication cannot be fully exercised on a plain localhost server because Netlify Identity requires a deployed Identity backend. Use a Netlify deploy preview or production deployment for end-to-end auth validation.
+- Auth callbacks use an explicit origin allowlist. Use an allowed localhost origin or a configured Netlify Deploy Preview to validate authentication end to end.
