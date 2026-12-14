@@ -3,13 +3,12 @@ import type { User } from '@supabase/supabase-js'
 import { deleteCookie, getCookie, getCookies, getRequest, setCookie, setResponseHeader } from '@tanstack/react-start/server'
 
 const productionHost = 'handoffos.netlify.app'
-const previewHost = /^(?:deploy-preview-\d+|agent-[a-f0-9]{24})--handoffos\.netlify\.app$/
-const trustedPreviewHosts = new Set(['deploy-preview-2--incomparable-caramel-81f82c.netlify.app'])
+const previewHost = /^(?:deploy-preview-\d+|agent-[a-f0-9]{24}|[a-f0-9]{24})--handoffos\.netlify\.app$/
 const recoveryCookie = 'handoffos-recovery'
 const transientCookie = 'handoffos-transient'
 
 export function authOrigin(url: URL) {
-  if (url.protocol === 'https:' && !url.port && (url.hostname === productionHost || previewHost.test(url.hostname) || trustedPreviewHosts.has(url.hostname))) return url.origin
+  if (url.protocol === 'https:' && !url.port && (url.hostname === productionHost || previewHost.test(url.hostname))) return url.origin
   if (import.meta.env.DEV && url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname) && ['3000', '8889'].includes(url.port)) return url.origin
   return null
 }
