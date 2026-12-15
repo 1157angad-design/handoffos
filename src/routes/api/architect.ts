@@ -43,7 +43,7 @@ export const Route = createFileRoute("/api/architect")({
           console.error("Architect: GROQ_API_KEY_ARCHITECT is missing from the function environment");
           return Response.json({ error: "The Architect is temporarily unavailable. Please try again later." }, { status: 503 });
         }
-        const model = process.env.GROQ_MODEL?.trim() || "llama-3.3-70b-versatile";
+        const model = process.env.GROQ_MODEL?.trim() || "openai/gpt-oss-120b";
         try {
           const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
             method: "POST",
