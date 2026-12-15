@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { getUser } from '@netlify/identity'
+import { getAppUser } from '@/server/auth.server'
 import { eq } from 'drizzle-orm'
 import Stripe from 'stripe'
 import { db } from '../../../db'
@@ -7,7 +7,7 @@ import { organizationMembers, users } from '../../../db/schema'
 
 export const Route = createFileRoute('/api/billing')({
   server: { handlers: { POST: async ({ request }) => {
-    const user = await getUser()
+    const user = await getAppUser()
     if (!user?.email) return Response.json({ error: 'Authentication required.' }, { status: 401 })
     if (!process.env.STRIPE_SECRET_KEY) return Response.json({ error: 'Stripe is ready to connect. Add STRIPE_SECRET_KEY and plan price IDs in the Netlify environment.' }, { status: 503 })
     const body = await request.json() as { plan?: string }

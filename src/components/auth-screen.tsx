@@ -1,5 +1,4 @@
-import { Link, useNavigate } from "@tanstack/react-router";
-import { AuthError, login, oauthLogin, signup } from "@netlify/identity";
+import { Link } from "@tanstack/react-router";
 import {
   ArrowLeft,
   ArrowRight,
@@ -10,27 +9,32 @@ import {
   LockKeyhole,
   Mail,
 } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { Logo } from "./logo";
-import { useAuth } from "@/lib/auth";
+import { signIn, signInWithGoogle, signUp } from "@/lib/auth";
 
-export function AuthScreen({ mode }: { mode: "login" | "signup" }) {
-  const navigate = useNavigate();
-  const {
-    user,
-    loading: authLoading,
-    callbackType,
-    error: callbackError,
-  } = useAuth();
+export function AuthScreen({ mode, callbackFailed }: { mode: "login" | "signup"; callbackFailed?: boolean }) {
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-  const [message, setMessage] = useState(callbackError ?? "");
+  const [message, setMessage] = useState(callbackFailed ? "Sign-in could not be completed. Try Google again or request a fresh email link." : "");
   const [success, setSuccess] = useState("");
 
-  useEffect(() => {
-    if (user && callbackType !== "recovery")
-      void navigate({ to: "/dashboard" });
-  }, [user, callbackType, navigate]);
+  async function google() {
+    setLoading(true);
+    setMessage("");
+    setSuccess("");
+    try {
+      const result = await signInWithGoogle();
+      if (result.error === null) {
+        window.location.assign(result.url);
+        return;
+      }
+      setMessage(result.error);
+    } catch {
+      setMessage("Unable to start Google sign-in. Please try again.");
+    }
+    setLoading(false);
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -43,33 +47,22 @@ export function AuthScreen({ mode }: { mode: "login" | "signup" }) {
     try {
       if (mode === "signup") {
         const name = String(data.get("name") ?? "").trim();
-        const created = await signup(email, password, { full_name: name });
-        if (created.confirmedAt) await navigate({ to: "/dashboard" });
-        else
-          setSuccess(
-            "Account created. Check your email to verify your address, then return here to continue.",
-          );
+        const result = await signUp({ data: { email, password, name } });
+        if (result.error !== null) setMessage(result.error);
+        else if (result.signedIn) window.location.replace("/dashboard");
+        else setSuccess("Check your email for a confirmation link. If you already have an account, sign in instead.");
       } else {
-        await login(email, password);
-        await navigate({ to: "/dashboard" });
+        const result = await signIn({ data: { email, password, persistent: data.has("persistent") } });
+        if (result.error) setMessage(result.error);
+        else window.location.replace("/dashboard");
       }
-    } catch (error) {
-      if (error instanceof AuthError) {
-        setMessage(
-          error.status === 401
-            ? "The email or password is incorrect."
-            : error.status === 422
-              ? "An account already exists for this email. Try signing in instead."
-              : error.message,
-        );
-      } else
-        setMessage("Authentication could not be completed. Please try again.");
+    } catch {
+      setMessage("Authentication could not be completed. Please check your details and try again.");
     } finally {
       setLoading(false);
     }
   }
 
-  if (authLoading) return <AuthLoading />;
   return (
     <main className="auth-page">
       <section className="auth-brand">
@@ -120,7 +113,7 @@ export function AuthScreen({ mode }: { mode: "login" | "signup" }) {
               : "Start with 150 handoffs at ₹0, then scale when you are ready."}
           </p>
           <div className="social-buttons social-buttons--single">
-            <button onClick={() => oauthLogin("google")}>
+            <button type="button" onClick={google} disabled={loading}>
               <GoogleIcon /> Continue with Google
             </button>
           </div>
@@ -134,6 +127,7 @@ export function AuthScreen({ mode }: { mode: "login" | "signup" }) {
                 <input
                   name="name"
                   autoComplete="name"
+                  maxLength={120}
                   required
                   placeholder="Alex Morgan"
                 />
@@ -147,6 +141,7 @@ export function AuthScreen({ mode }: { mode: "login" | "signup" }) {
                   name="email"
                   type="email"
                   autoComplete="email"
+                  maxLength={254}
                   required
                   placeholder="you@company.com"
                 />
@@ -163,6 +158,7 @@ export function AuthScreen({ mode }: { mode: "login" | "signup" }) {
                     mode === "signup" ? "new-password" : "current-password"
                   }
                   minLength={8}
+                  maxLength={256}
                   required
                   placeholder="At least 8 characters"
                 />
@@ -179,13 +175,13 @@ export function AuthScreen({ mode }: { mode: "login" | "signup" }) {
             {mode === "login" && (
               <div className="form-meta">
                 <label>
-                  <input type="checkbox" defaultChecked /> Keep me signed in
+                  <input type="checkbox" name="persistent" defaultChecked /> Keep me signed in
                 </label>
                 <Link to="/forgot-password">Forgot password?</Link>
               </div>
             )}
-            {message && <div className="auth-error">{message}</div>}
-            {success && <div className="auth-success">{success}</div>}
+            {message && <div className="auth-error" role="alert">{message}</div>}
+            {success && <div className="auth-success" role="status">{success}</div>}
             <button
               className="button button--primary auth-submit"
               disabled={loading}
@@ -222,7 +218,7 @@ export function AuthScreen({ mode }: { mode: "login" | "signup" }) {
   );
 }
 
-function AuthLoading() {
+export function AuthLoading() {
   return (
     <main className="auth-loading">
       <Logo />
