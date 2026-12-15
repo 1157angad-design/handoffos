@@ -45,14 +45,14 @@ Set these environment variables for Netlify Functions in `production` and `deplo
 
 ### Supabase and Google setup
 
-1. In Supabase Authentication, enable Email and keep **Confirm email** enabled. Configure custom SMTP for public signup and recovery; the default mail service is restricted.
+1. In Supabase Authentication → Sign In / Providers → Email, enable Email. To match the requested no-inbox-confirmation signup flow, turn **Confirm email** OFF; Supabase then confirms new email/password accounts immediately. Password recovery still sends an email, so configure custom SMTP for recovery (the default mail service is restricted). If you later turn confirmation back ON, users must verify their email before signing in.
 2. In Supabase Authentication → URL Configuration, set **Site URL** to `https://handoffos.netlify.app`. Add these **Redirect URLs**:
    - `https://handoffos.netlify.app/auth/callback`
    - `https://deploy-preview-*--handoffos.netlify.app/auth/callback` (or list each trusted Deploy Preview callback explicitly)
    - `https://agent-*--handoffos.netlify.app/auth/callback` for Agent Runner previews (or allowlist the specific run URL). Test sign-in by opening the preview in its own tab.
    - `http://localhost:8889/auth/callback` for local Netlify Dev, or `http://localhost:3000/auth/callback` for standalone Vite. Add `127.0.0.1` equivalents only if using them.
 3. In Google Cloud, create a **Web application** OAuth client. Set its authorized redirect URI to `https://<project-ref>.supabase.co/auth/v1/callback` (copy the callback URL shown by Supabase). Configure the consent screen and add test users if the Google app is in testing. In Supabase Authentication → Sign In / Providers → Google, enable Google and enter the Google client ID and secret there. Do not put the Google client secret in Netlify or frontend code.
-4. To allow confirmation and recovery links to open in a different browser, set the link in the Supabase **Confirm signup** email template to `{{ .RedirectTo }}?token_hash={{ .TokenHash }}&type=email` and in **Reset password** to `{{ .RedirectTo }}?token_hash={{ .TokenHash }}&type=recovery`. If using the default PKCE email links, open them in the same browser where the request began.
+4. For password recovery links to open in a different browser, set the Supabase **Reset password** email template link to `{{ .RedirectTo }}?token_hash={{ .TokenHash }}&type=recovery`. If you turn email confirmation back ON, also set **Confirm signup** to `{{ .RedirectTo }}?token_hash={{ .TokenHash }}&type=email`. If using the default PKCE email links, open them in the same browser where the request began.
 
 ### Existing accounts
 
